@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
+# Use /bin/pwd -P, not the shell builtin: on case-insensitive filesystems (macOS)
+# the builtin echoes whatever case the user typed in `cd`, so ~/dev/agents and
+# ~/Dev/agents would register as two different pi packages.
+REPO_DIR="$(cd "$(dirname "$0")" && /bin/pwd -P)"
 PI_DIR="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
 
 # ── Detect OS ──────────────────────────────────────────────────────────
@@ -159,6 +162,53 @@ install_skill_deps() {
   done
 }
 
+# ── Drop existing registrations of this repo from pi settings ──────────
+# pi compares package paths as strings, so the same directory registered under
+# another spelling (different case, symlink, trailing slash) loads every
+# extension twice and pi refuses to start. Remove every entry that resolves to
+# this repo except one canonically-spelled one; `pi install` adds it if missing.
+remove_duplicate_package_entries() {
+  local settings="$PI_DIR/settings.json"
+  [ -f "$settings" ] || return 0
+
+  REPO_DIR="$REPO_DIR" PI_DIR="$PI_DIR" SETTINGS="$settings" node <<'NODE'
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+
+const { REPO_DIR, PI_DIR, SETTINGS } = process.env;
+const real = (p) => {
+  try { return fs.realpathSync.native(p); } catch { return null; }
+};
+const repo = real(REPO_DIR);
+const settings = JSON.parse(fs.readFileSync(SETTINGS, "utf8"));
+if (!repo || !Array.isArray(settings.packages)) process.exit(0);
+
+const pointsAtRepo = (entry) => {
+  let source = typeof entry === "string" ? entry : entry && entry.source;
+  if (typeof source !== "string" || /^[a-z][a-z0-9+.-]*:/i.test(source)) return false;
+  if (source === "~" || source.startsWith("~/")) source = os.homedir() + source.slice(1);
+  return real(path.resolve(PI_DIR, source)) === repo;
+};
+
+// Keep one entry that already uses the canonical spelling; drop the rest.
+let haveCanonical = false;
+const kept = settings.packages.filter((entry) => {
+  if (!pointsAtRepo(entry)) return true;
+  const source = typeof entry === "string" ? entry : entry.source;
+  const canonical = !source.startsWith("~") && path.resolve(PI_DIR, source) === repo;
+  if (canonical && !haveCanonical) return (haveCanonical = true);
+  return false;
+});
+const removed = settings.packages.length - kept.length;
+if (removed > 0) {
+  settings.packages = kept;
+  fs.writeFileSync(SETTINGS, JSON.stringify(settings, null, 2) + "\n");
+  console.log(` → Removed ${removed} duplicate registration(s) of ${repo}`);
+}
+NODE
+}
+
 # ══════════════════════════════════════════════════════════════════════
 # Main
 # ══════════════════════════════════════════════════════════════════════
@@ -188,6 +238,7 @@ done
 
 echo ""
 echo "=== Installing pi package ==="
+remove_duplicate_package_entries
 pi install "$REPO_DIR"
 ok "Package installed"
 

@@ -1,0 +1,1 @@
+../../../../pi/skills/web-research/scout.mjs

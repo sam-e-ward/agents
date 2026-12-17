@@ -1,0 +1,1 @@
+../../../../pi/skills/prior-art/scout.mjs

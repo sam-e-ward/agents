@@ -82,6 +82,10 @@ const [skillsJsonPath, piSkillsDir] = process.argv.slice(2);
 const excluded = [
   "web-browser",
   "native-web-search",
+  "web-research",
+  "prior-art",
+  "product-research",
+  "summarize",
   "victoria-metrics",
   "opensearch",
 ];
@@ -125,6 +129,10 @@ EOF
       "exclude": [
         "web-browser",
         "native-web-search",
+        "web-research",
+        "prior-art",
+        "product-research",
+        "summarize",
         "victoria-metrics",
         "opensearch"
       ]
